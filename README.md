@@ -53,3 +53,7 @@ Seven-day APT validity requires a documented owner-operated refresh before expir
 ## Local verification results
 
 All 27 local tests passed with real temporary-key signature integration. Shell syntax checks and Python compilation passed. Actual GnuPG tests confirm the production guard rejects an available primary secret and accepts an exported signing-subkey-only keyring. Checksum-verified upstream v0.1.0 DEB/RPM copies also passed the hardened builder and independent signature verifier using a fresh temporary test key. Original asset hashes remained unchanged. No application packages were installed and no production signing or deployment was performed.
+
+## Native client evidence
+
+Ubuntu 24.04 and Debian 13 amd64 passed the real v0.1.0 install/CLI/Xvfb-process/remove matrix. Fedora passed signed TEST-source install and CLI but fails GUI startup without dynamically loaded GLES, so it remains unsupported pending corrected future application packages. See [native acceptance](docs/native-acceptance.md) and [APT client tests](docs/apt-client.md). TEST APT fixture install/upgrade/remove and five authenticated-client rejection paths passed [run 48475619788](https://github.com/Free-IDE/FreeIDE-Repository/actions/runs/48475619788). These test keys are never production trust anchors. Production installation remains disabled pending owner-managed signing materials and commissioning.

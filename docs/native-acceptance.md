@@ -61,3 +61,11 @@ The output directory must be new and separate from pinned inputs. Never publish 
 - Native architecture builds beyond x86_64 and RPM distro-specific packaging/dependencies. Passing one distribution does not imply compatibility with another.
 
 Only observed passing results plus the required remaining gates can justify an explicit reviewed support-policy change. Current production keys and enablement remain absent.
+
+## Remote evidence — 2026-12-10
+
+Run [48473522178](https://github.com/Free-IDE/FreeIDE-Repository/actions/runs/48473522178) passed actual v0.1.0 package dependency resolution, install, exact CLI version, unprivileged Xvfb process observation and removal on Ubuntu 24.04 and Debian 13 amd64. This is container process startup evidence, not desktop visual correctness or upgrade coverage.
+
+The Fedora signed-TEST-repository run [48474780611](https://github.com/Free-IDE/FreeIDE-Repository/actions/runs/48474780611) passed test-key RPM signature verification, DNF metadata/package checks, install, loader scan and CLI. GUI startup failed because `libGLESv2.so.2` is dynamically opened but absent from the v0.1.0 declared runtime dependencies. The newer run [48475619749](https://github.com/Free-IDE/FreeIDE-Repository/actions/runs/48475619749) repeats Ubuntu/Debian success and Fedora rejection. Fedora remains unsupported; see [FreeIDE PR #13](https://github.com/Free-IDE/FreeIDE/pull/13) for the correction for future packages. Published v0.1.0 assets are not replaced.
+
+The earlier Fedora container unpack failure for official GStreamer's `gst-ptp` was a test harness capability issue; the Fedora-only `SETFCAP` addition fixed that stage. No production trust/key policy was enabled by these tests.
