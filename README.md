@@ -4,6 +4,8 @@ Standalone test-environment implementation for `Free-IDE/FreeIDE-Repository`. Th
 
 **Production installation and publishing are disabled.** No production public key/fingerprint is configured. `install.sh` prints “unavailable”, exits with status 1, and performs no writes or network requests. Ubuntu 24.04 amd64 is the sole candidate in policy and remains `enabled: false`; no distribution is currently claimed supported.
 
+For the next production step, use the [offline key handoff guide](docs/production-handoff.md) and read-only `scripts/commissioning_readiness.py` check. Do not transmit private keys or passwords in chat.
+
 See the [cross-repository status and remaining commissioning work](docs/status-2026-12-10.md) for actual CI evidence, published entry points, and unsupported paths.
 
 ## Implemented
