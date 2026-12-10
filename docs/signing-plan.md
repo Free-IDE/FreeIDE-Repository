@@ -24,4 +24,4 @@ Monitor expiry and revocation, test an overlapping key transition, keep rollback
 
 ## Verification boundaries
 
-Temporary test integration uses real GnuPG/gpgv/rpmsign/rpm/createrepo/APT metadata tools and inert x86_64 packages on the local host. The shell harness mocks OS identity, root, network transport and APT while using real public-key parsing. These validate repository mechanics and failure behavior; they do not establish Ubuntu application support, real APT/DNF transport behavior or production protection/deployment correctness.
+Temporary test integration uses real GnuPG/gpgv/rpmsign/rpm/createrepo/APT metadata tools and inert x86_64 packages on the local host. The shell harness mocks OS identity, root, network transport and APT while using real public-key parsing. These validate repository mechanics and failure behavior. Subsequent native APT fixture transport/lifecycle tests and real Ubuntu/Debian application smoke tests are recorded in [the status report](status-2026-12-10.md); they still do not establish production key/environment/deployment correctness.

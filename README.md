@@ -4,6 +4,8 @@ Standalone test-environment implementation for `Free-IDE/FreeIDE-Repository`. Th
 
 **Production installation and publishing are disabled.** No production public key/fingerprint is configured. `install.sh` prints “unavailable”, exits with status 1, and performs no writes or network requests. Ubuntu 24.04 amd64 is the sole candidate in policy and remains `enabled: false`; no distribution is currently claimed supported.
 
+See the [cross-repository status and remaining commissioning work](docs/status-2026-12-10.md) for actual CI evidence, published entry points, and unsupported paths.
+
 ## Implemented
 
 - Hardened package builder ported from the main project's migration checkout: stable SemVer, exact package identity/architecture/version, nonempty expected application/resource payloads, path/link/device validation, duplicate/conflicting package rejection, copied RPM signing, original downloads unchanged.
