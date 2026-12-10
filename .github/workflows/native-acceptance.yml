@@ -45,12 +45,12 @@ jobs:
         timeout-minutes: 18
         env:
           IMAGE: ${{ matrix.image }}
-          PLATFORM: ${{ matrix.platform }}
+          ACCEPTANCE_TARGET: ${{ matrix.platform }}
         run: |
           mkdir -p "$RUNNER_TEMP/native-results"
           timeout --kill-after=15s 180s docker pull --platform linux/amd64 "$IMAGE"
           docker image inspect "$IMAGE" > "$RUNNER_TEMP/native-results/image.json"
-          container="freeide-acceptance-$PLATFORM-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          container="freeide-acceptance-$ACCEPTANCE_TARGET-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           cleanup() { docker rm -f "$container" >/dev/null 2>&1 || true; }
           trap cleanup EXIT
           timeout --kill-after=30s 900s docker run --name "$container" --platform linux/amd64 \
@@ -61,7 +61,7 @@ jobs:
             -v "$GITHUB_WORKSPACE:/src:ro" \
             -v "$RUNNER_TEMP/acceptance-assets/0.1.0:/assets:ro" \
             -v "$RUNNER_TEMP/native-results:/results" \
-            "$IMAGE" bash /src/scripts/native_acceptance.sh "$PLATFORM"
+            "$IMAGE" bash /src/scripts/native_acceptance.sh "$ACCEPTANCE_TARGET"
       - name: Upload diagnostics even when installation is rejected
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
