@@ -1,0 +1,55 @@
+# FreeIDE-Repository
+
+Standalone test-environment implementation for `Free-IDE/FreeIDE-Repository`. This repository owns the signed Linux repository pipeline and reviewed installer policy. It does not build FreeIDE, host the plugin catalog, or replace the organization website.
+
+**Production installation and publishing are disabled.** No production public key/fingerprint is configured. `install.sh` prints “unavailable”, exits with status 1, and performs no writes or network requests. Ubuntu 24.04 amd64 is the sole candidate in policy and remains `enabled: false`; no distribution is currently claimed supported.
+
+## Implemented
+
+- Hardened package builder ported from the main project's migration checkout: stable SemVer, exact package identity/architecture/version, nonempty expected application/resource payloads, path/link/device validation, duplicate/conflicting package rejection, copied RPM signing, original downloads unchanged.
+- APT `InRelease` and `Release.gpg`, seven-day `Valid-Until`, `Acquire-By-Hash: yes`, immutable SHA256 aliases for plain/compressed package indexes. Gzip has fixed mtime. Repository output/signatures are time-dependent; byte-for-byte reproducibility is not claimed.
+- RPM package signatures and detached `repomd.xml.asc`; SHA256 repository metadata. An independent verifier uses an isolated public keyring with `gpgv` and a temporary RPM database with `rpm --checksig`, verifies expiry, by-hash aliases, index hashes and DEB hashes.
+- Strict stable Release selection and SHA256SUMS verification from the fixed upstream `Free-IDE/FreeIDE`. Checksums detect changed bytes; the upstream checksum manifest is not an independent publisher authentication mechanism.
+- Fail-closed installer generator: production requires committed, unchanged key and policy files, pinned full primary fingerprint, usable signing key and an enabled tested support policy. No CLI switch enables test mode. Python tests explicitly generate isolated test-only installers with a temporary key.
+- Enabled installer template checks root, tools, exact OS/version/architecture, HTTPS/key checksum/fingerprint/expiry/signing capability, and source/key conflicts before installing configuration. Uses APT deb822 `Signed-By`; never `apt-key`, `trusted=yes` or TLS bypass. Matching configuration is idempotent. APT update failure leaves verified configuration for diagnosis.
+- CI runs unit tests, isolated installer mocks and real temporary-key DEB/RPM signature integration. Production publishing is manual `workflow_dispatch` only, main-only, guarded by committed trust preflight, a protected `repository-signing` environment, independent verification and a fresh Pages artifact. Failure before artifact deployment preserves the old Pages deployment. There are no schedules.
+
+## Run locally
+
+Use Python 3.12+ and Ubuntu packaging tools:
+
+```sh
+sudo apt-get install python3 gnupg dpkg-dev apt-utils rpm createrepo-c
+python3 -m unittest discover -s tests -v
+bash -n install.sh scripts/install.sh.in
+```
+
+Integration creates one-day RSA2048 **test-only** keys and tiny inert packages in temporary directories. Fixture payload bytes are text, never launched or installed. The RPM fixture targets x86_64 without cross-compiling executable code. No production Secrets, remote changes or deployment are needed. Missing integration tools fail the test suite rather than silently skipping it.
+
+Production preflight is intentionally expected to fail:
+
+```sh
+python3 scripts/production_preflight.py
+python3 scripts/generate_installer.py --output /tmp/freeide-install.sh
+```
+
+The generator writes a safe unavailable stub and exits nonzero if trust configuration is absent. Do not publish an installation command until production gates are satisfied.
+
+## Scope
+
+- `scripts/`: fetch, validate, build, verify, trust policy, installer generation and protected production entrypoint.
+- `policy/`: reviewed trust anchor/support gates; both disabled initially.
+- `keys/`: public keys only; production key absent.
+- `tests/`: inherited validation regressions, isolated shell harness and actual signature integration.
+- `.github/workflows/`: validation and manually dispatched production publishing; no cron.
+- `docs/signing-plan.md`: owner-controlled production commissioning and rotation plan.
+
+## Tests still required before support is enabled
+
+The local harness does not validate real Ubuntu dependency resolution or GUI compatibility. Clean Ubuntu 24.04 amd64 APT client fetching (including by-hash), install, launch, upgrade, remove and expired/wrong-key repository behavior remain unrun. Fedora/openSUSE/Debian/ARM64 application support, real DNF client behavior, ABI/GTK compatibility, network interruption during actual package installation, GitHub Actions execution, environment configuration/API access and Pages deployment remain unrun. Production key/subkey compatibility and end-to-end production signing have not been attempted.
+
+Seven-day APT validity requires a documented owner-operated refresh before expiry. No automatic refresh has been authorized or scheduled. By-hash aliases cover the generated artifact; cross-publication retention of previous hashes is not implemented, so delayed clients may need to retry an update after a site replacement. Establish retention and refresh procedures before production enablement.
+
+## Local verification results
+
+All 27 local tests passed with real temporary-key signature integration. Shell syntax checks and Python compilation passed. Actual GnuPG tests confirm the production guard rejects an available primary secret and accepts an exported signing-subkey-only keyring. Checksum-verified upstream v0.1.0 DEB/RPM copies also passed the hardened builder and independent signature verifier using a fresh temporary test key. Original asset hashes remained unchanged. No application packages were installed and no production signing or deployment was performed.

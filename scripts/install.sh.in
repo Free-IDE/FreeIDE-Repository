@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Generated from reviewed policy. Download and review before running with sudo.
+set -euo pipefail
+export LC_ALL=C
+fail() { printf '%s\n' "FreeIDE: $*" >&2; exit 1; }
+[[ $# -eq 0 ]] || fail 'No arguments accepted.'
+BASE_URL='@BASE_URL@'
+FINGERPRINT='@FINGERPRINT@'
+KEY_SHA256='@KEY_SHA256@'
+TEST_ONLY='@TEST_ONLY@'
+ROOT=''
+if [[ $TEST_ONLY == yes ]]; then
+    ROOT=${FREEIDE_TEST_ROOT:?Test installer requires an isolated test root}
+    [[ $ROOT == /* && $ROOT != / ]] || fail 'Invalid test root.'
+fi
+[[ $(id -u) == 0 ]] || fail 'Run the reviewed installer as root.'
+for tool in curl gpg awk dpkg apt-get cmp install mktemp sha256sum; do
+    command -v "$tool" >/dev/null || fail "Required tool missing: $tool"
+done
+os="$ROOT/etc/os-release"
+[[ -f $os && ! -L $os ]] || fail 'Cannot read a regular os-release.'
+field() { awk -F= -v key="$1" '$1 == key {v=substr($0,length(key)+2); gsub(/^"|"$/, "", v); print v}' "$os"; }
+[[ $(field ID) == ubuntu && $(field VERSION_ID) == 24.04 ]] || fail 'Untested distribution/version; installation refused.'
+[[ $(dpkg --print-architecture) == amd64 ]] || fail 'Untested architecture; installation refused.'
+key="$ROOT/etc/apt/keyrings/freeide.gpg"
+source="$ROOT/etc/apt/sources.list.d/freeide.sources"
+# Refuse existing alternate FreeIDE entries before contacting the network.
+shopt -s nullglob
+for config in "$ROOT/etc/apt/sources.list" "$ROOT"/etc/apt/sources.list.d/*; do
+    [[ -e $config || -L $config ]] || continue
+    [[ ! -L $config && -f $config ]] || fail "Unsafe source configuration: $config"
+    if [[ $config != "$source" ]] && awk 'tolower($0) ~ /freeide|free-ide/ {found=1} END {exit !found}' "$config"; then
+        fail "Conflicting repository configuration: $config"
+    fi
+done
+for path in "$ROOT/etc" "$ROOT/etc/apt" "$ROOT/etc/apt/keyrings" "$ROOT/etc/apt/sources.list.d"; do
+    [[ ! -L $path && ( ! -e $path || -d $path ) ]] || fail "Unsafe parent directory: $path"
+done
+work=$(mktemp -d)
+cleanup() { rm -rf -- "$work"; }
+trap cleanup EXIT
+chmod 700 "$work"
+mkdir "$work/gnupg"
+chmod 700 "$work/gnupg"
+curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 \
+    "$BASE_URL/apt/freeide.asc" -o "$work/key.asc" || fail 'Public key download failed.'
+[[ $(sha256sum "$work/key.asc" | awk '{print $1}') == "$KEY_SHA256" ]] || fail 'Public key file checksum mismatch.'
+gpg --no-options --batch --homedir "$work/gnupg" --with-colons --show-keys "$work/key.asc" > "$work/key.info" 2>/dev/null || fail 'Invalid public key.'
+awk -F: -v expected="$FINGERPRINT" -v now="$(date +%s)" '
+$1 == "pub" {count++; primary=1; if ($2 ~ /^[redi]$/ || ($7 != "" && $7 <= now)) bad=1}
+$1 == "sub" {primary=0}
+($1 == "pub" || $1 == "sub") && $2 !~ /^[redi]$/ && ($7 == "" || $7 > now) && $12 ~ /s/ {signing=1}
+$1 == "fpr" && primary {if ($10 != expected) bad=1; primary=0; fingerprints++}
+END {exit !(count == 1 && fingerprints == 1 && signing && !bad)}' "$work/key.info" || fail 'Public key fingerprint, validity or capability mismatch.'
+gpg --no-options --batch --homedir "$work/gnupg" --dearmor --output "$work/key.gpg" "$work/key.asc" || fail 'Cannot create keyring.'
+cat > "$work/freeide.sources" <<EOF
+Types: deb
+URIs: $BASE_URL/apt/
+Suites: stable
+Components: main
+Architectures: amd64
+Signed-By: /etc/apt/keyrings/freeide.gpg
+EOF
+for pair in "$key:key.gpg" "$source:freeide.sources"; do
+    destination=${pair%:*}; staged=${pair##*:}
+    [[ ! -L $destination && ( ! -e $destination || -f $destination ) ]] || fail "Unsafe existing configuration: $destination"
+    if [[ -e $destination ]] && ! cmp -s "$destination" "$work/$staged"; then
+        fail "Conflicting existing configuration: $destination"
+    fi
+done
+# Validate both files before writing either. Existing matching files stay intact.
+install -d -m 0755 "$ROOT/etc/apt/keyrings" "$ROOT/etc/apt/sources.list.d"
+[[ -e $key ]] || install -m 0644 "$work/key.gpg" "$key"
+[[ -e $source ]] || install -m 0644 "$work/freeide.sources" "$source"
+apt-get update || fail 'APT update failed; configuration retained for diagnosis.'
+apt-get install --yes freeide || fail 'APT installation failed.'
+printf '%s\n' 'FreeIDE installation completed through APT.'

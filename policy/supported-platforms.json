@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "platforms": [
+    {"id": "ubuntu", "version": "24.04", "architecture": "amd64", "status": "candidate", "enabled": false}
+  ]
+}

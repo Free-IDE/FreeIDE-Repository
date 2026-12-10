@@ -1,0 +1,26 @@
+name: Test repository and installer
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install test tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3 gnupg dpkg-dev apt-utils rpm createrepo-c
+      - name: Unit tests, isolated installer harness and temporary-key signature integration
+        run: python3 -m unittest discover -s tests -v
+      - name: Shell syntax
+        run: bash -n install.sh scripts/install.sh.in
+      - name: Verify production installer remains unavailable
+        run: |
+          if bash install.sh; then
+            echo 'Unexpected enabled production installer' >&2
+            exit 1
+          fi

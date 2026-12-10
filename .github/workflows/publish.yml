@@ -1,0 +1,66 @@
+name: Publish reviewed signed repository
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Explicit stable Free-IDE/FreeIDE Release tag (vMAJOR.MINOR.PATCH)
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: repository-pages
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.repository == 'Free-IDE/FreeIDE-Repository' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Require committed production public key, pinned fingerprint and tested support policy
+        run: python3 scripts/production_preflight.py
+  build:
+    needs: preflight
+    runs-on: ubuntu-24.04
+    # Must be created/configured by owner: main-only, required reviewers, no bypass.
+    environment: repository-signing
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Recheck committed trust configuration
+        run: python3 scripts/production_preflight.py
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3 gnupg dpkg-dev apt-utils rpm createrepo-c
+      - name: Verify environment protections through GitHub API
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/Free-IDE/FreeIDE-Repository/environments/repository-signing > "$RUNNER_TEMP/environment.json"
+          python3 scripts/check_environment.py "$RUNNER_TEMP/environment.json"
+      - name: Download and verify explicit stable Release into isolated directory
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: python3 scripts/fetch_release.py --tag "$RELEASE_TAG" --output "$RUNNER_TEMP/verified-assets"
+      - name: Sign isolated package copies, verify and generate installer
+        env:
+          REPOSITORY_GPG_PRIVATE_KEY: ${{ secrets.REPOSITORY_GPG_PRIVATE_KEY }}
+          REPOSITORY_GPG_PASSPHRASE: ${{ secrets.REPOSITORY_GPG_PASSPHRASE }}
+        run: python3 scripts/build_production.py --input "$RUNNER_TEMP/verified-assets" --output "$RUNNER_TEMP/repository-site"
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
+        with:
+          path: ${{ runner.temp }}/repository-site
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy only complete verified artifact
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5

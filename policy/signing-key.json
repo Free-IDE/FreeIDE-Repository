@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "enabled": false,
+  "test_only": false,
+  "base_url": "https://free-ide.github.io/FreeIDE-Repository",
+  "public_key": "keys/freeide.asc",
+  "fingerprint": null
+}
