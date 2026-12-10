@@ -282,9 +282,13 @@ def build_apt(root, fingerprint, *, now=None, validity_days=7):
                f"Valid-Until: {format_datetime(now + timedelta(days=validity_days), usegmt=True)}\n"
                "Acquire-By-Hash: yes\n").encode() + release
     for index in (binary / "Packages", binary / "Packages.gz"):
-        alias = binary / "by-hash/SHA256" / digest(index)
-        alias.parent.mkdir(parents=True, exist_ok=True)
-        alias.write_bytes(index.read_bytes())
+        data = index.read_bytes()
+        # APT prefers SHA512 when apt-ftparchive advertises both strong hashes.
+        for algorithm in ("sha256", "sha512"):
+            checksum = hashlib.new(algorithm, data).hexdigest()
+            alias = binary / "by-hash" / algorithm.upper() / checksum
+            alias.parent.mkdir(parents=True, exist_ok=True)
+            alias.write_bytes(data)
     (suite / "Release").write_bytes(release)
     gpg_sign(suite / "Release", suite / "InRelease", fingerprint, clear=True)
     gpg_sign(suite / "Release", suite / "Release.gpg", fingerprint)

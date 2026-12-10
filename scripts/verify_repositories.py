@@ -77,8 +77,12 @@ def verify(site, public_key, fingerprint):
             if name.endswith(("/Packages", "/Packages.gz")):
                 indexed.add(name)
                 alias = index.parent / "by-hash/SHA256" / checksum
-                if alias.read_bytes() != index.read_bytes():
+                data = index.read_bytes()
+                if alias.read_bytes() != data:
                     raise ValueError("APT by-hash alias differs from index")
+                sha512 = hashlib.sha512(data).hexdigest()
+                if (index.parent / "by-hash/SHA512" / sha512).read_bytes() != data:
+                    raise ValueError("APT SHA512 by-hash alias differs from index")
         required = {"main/binary-amd64/Packages", "main/binary-amd64/Packages.gz"}
         if not required <= indexed:
             raise ValueError("Missing signed APT package indexes")
