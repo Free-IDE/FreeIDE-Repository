@@ -56,7 +56,7 @@ run_step loader 30 bash -c 'ldd /usr/lib/freeide/bin/FreeIDE; ! ldd /usr/lib/fre
 # GUI test runs unprivileged; system changes above belong to the native manager.
 run_step test-user 30 useradd --create-home --uid 10001 freeide-test
 run_step cli-version 30 runuser -u freeide-test -- python3 /src/scripts/smoke_installed.py version
-run_step gui-startup 60 xvfb-run -a -s '-screen 0 1280x800x24' runuser -u freeide-test -- dbus-run-session -- python3 /src/scripts/smoke_installed.py gui
+run_step gui-startup 60 runuser -u freeide-test -- xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- python3 /src/scripts/smoke_installed.py gui
 case "$platform" in
     ubuntu24.04|debian13)
         run_step remove 120 apt-get -y purge freeide
