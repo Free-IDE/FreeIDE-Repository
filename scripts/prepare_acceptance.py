@@ -20,9 +20,12 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--output", type=Path, help="Fresh downloads directory")
     mode.add_argument("--verify-existing", type=Path, help="Verify mounted assets without network")
+    parser.add_argument("--policy", type=Path, help="Explicit TEST-only candidate policy; verify-existing only")
     args = parser.parse_args()
+    if args.policy and not args.verify_existing:
+        parser.error("--policy is only allowed with --verify-existing")
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads((root / "policy/acceptance-release.json").read_text())
+    policy = json.loads((args.policy or root / "policy/acceptance-release.json").read_text())
     if args.verify_existing:
         verify_acceptance(args.verify_existing, policy)
     else:

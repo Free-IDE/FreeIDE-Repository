@@ -1,0 +1,70 @@
+name: Reviewed PR13 Fedora candidate
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/reviewed-candidate.yml'
+      - 'scripts/prepare_candidate.py'
+      - 'scripts/prepare_acceptance.py'
+      - 'scripts/prepare_acceptance_rpm.py'
+      - 'scripts/native_acceptance.sh'
+      - 'scripts/smoke_installed.py'
+      - 'scripts/build_repositories.py'
+      - 'scripts/fetch_release.py'
+      - 'tests/test_candidate.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  fedora-candidate:
+    name: Fedora 43 reviewed GLES fix candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Test fixed provenance and hostile ZIP rejection offline
+        run: python3 -m unittest discover -s tests -p test_candidate.py -v
+      - name: Download only the SHA-allowlisted successful PR13 artifact
+        timeout-minutes: 4
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/prepare_candidate.py --output "$RUNNER_TEMP/reviewed-candidate"
+      - name: Prepare isolated TEST signing key and candidate repository
+        timeout-minutes: 4
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gnupg rpm createrepo-c
+          python3 scripts/prepare_acceptance_rpm.py \
+            --input "$RUNNER_TEMP/reviewed-candidate" \
+            --policy "$RUNNER_TEMP/reviewed-candidate/candidate-policy.json" \
+            --output "$RUNNER_TEMP/candidate-testsite"
+      - name: Native Fedora dependency, install, loader, CLI, GUI and removal checks
+        timeout-minutes: 18
+        run: |
+          mkdir -p "$RUNNER_TEMP/candidate-results"
+          cp "$RUNNER_TEMP/reviewed-candidate/candidate-policy.json" "$RUNNER_TEMP/candidate-results/"
+          cp "$RUNNER_TEMP/candidate-testsite/TEST-ONLY.txt" "$RUNNER_TEMP/candidate-results/"
+          timeout --kill-after=15s 180s docker pull --platform linux/amd64 fedora:43
+          docker image inspect fedora:43 > "$RUNNER_TEMP/candidate-results/image.json"
+          container="freeide-reviewed-candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          cleanup() { docker rm -f "$container" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          timeout --kill-after=30s 900s docker run --name "$container" --platform linux/amd64 \
+            --cap-drop=ALL --cap-add=CHOWN --cap-add=DAC_OVERRIDE --cap-add=FOWNER \
+            --cap-add=SETUID --cap-add=SETGID --cap-add=KILL --cap-add=SETFCAP \
+            --security-opt=no-new-privileges --pids-limit=512 --memory=4g \
+            -e FREEIDE_ACCEPTANCE_CONTAINER=1 -e FREEIDE_REVIEWED_CANDIDATE=1 \
+            -v "$GITHUB_WORKSPACE:/src:ro" \
+            -v "$RUNNER_TEMP/reviewed-candidate:/assets:ro" \
+            -v "$RUNNER_TEMP/reviewed-candidate/candidate-policy.json:/candidate-policy.json:ro" \
+            -v "$RUNNER_TEMP/candidate-testsite:/testsite:ro" \
+            -v "$RUNNER_TEMP/candidate-results:/results" \
+            fedora:43 bash /src/scripts/native_acceptance.sh fedora43
+      - name: Upload candidate diagnostics and reviewed provenance
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: reviewed-pr13-fedora43-results
+          path: ${{ runner.temp }}/candidate-results
+          if-no-files-found: warn
+          retention-days: 14

@@ -87,9 +87,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, required=True, help="Pinned upstream assets directory")
     parser.add_argument("--output", type=Path, required=True, help="New, separate TEST site directory")
+    parser.add_argument("--policy", type=Path, help="Explicit TEST-only candidate policy; never production")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads((root / "policy/acceptance-release.json").read_text())
+    policy = json.loads((args.policy or root / "policy/acceptance-release.json").read_text())
     prepare(args.input, args.output, policy)
 
 

@@ -9,6 +9,13 @@ export LC_ALL=C
 [[ $# == 1 ]] || exit 2
 platform=$1
 case "$platform" in ubuntu24.04|debian13|fedora43) ;; *) exit 2 ;; esac
+# Candidate policy is an explicit opt-in for this disposable TEST container only.
+# Production code never reads this environment variable or the mounted policy.
+policy_args=()
+if [[ ${FREEIDE_REVIEWED_CANDIDATE:-} == 1 ]]; then
+    [[ "$platform" == fedora43 && -f /candidate-policy.json ]] || exit 2
+    policy_args=(--policy /candidate-policy.json)
+fi
 mkdir -p /results
 step=initialization
 on_exit() {
@@ -39,7 +46,7 @@ case "$platform" in
         run_step update 180 apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 update
         run_step tooling 240 apt-get -y --no-install-recommends install python3 xvfb xauth dbus-x11 util-linux passwd ca-certificates
         asset=/assets/FreeIDE-0.1.0-linux-amd64.deb
-        run_step hash-check 30 python3 /src/scripts/prepare_acceptance.py --verify-existing /assets
+        run_step hash-check 30 python3 /src/scripts/prepare_acceptance.py --verify-existing /assets "${policy_args[@]}"
         run_step solver 90 apt-get --simulate install "$asset"
         run_step install 300 apt-get -y --no-install-recommends install "$asset"
         run_step package-version 30 bash -c '[[ $(dpkg-query -W -f="\${Version}" freeide) == 0.1.0-1 ]]'
@@ -51,7 +58,7 @@ case "$platform" in
             --setopt=install_weak_deps=False --disable-repo='*'
             --enable-repo=fedora --enable-repo=updates --setopt=gpgcheck=1)
         run_step tooling 240 "${dnf_official[@]}" install python3 xorg-x11-server-Xvfb xauth dbus-x11 util-linux shadow-utils procps-ng ca-certificates
-        run_step hash-check 30 python3 /src/scripts/prepare_acceptance.py --verify-existing /assets
+        run_step hash-check 30 python3 /src/scripts/prepare_acceptance.py --verify-existing /assets "${policy_args[@]}"
         run_step test-repository 30 bash -c '[[ -s /testsite/TEST-ONLY.txt && -s /testsite/rpm/x86_64/repodata/repomd.xml.asc ]]'
         run_step test-key-import 30 rpm --import /testsite/rpm/freeide.asc
         run_step test-package-signature 30 bash -o pipefail -c 'rpm --checksig --verbose /testsite/rpm/x86_64/FreeIDE-0.1.0-linux-x86_64.rpm | tee /results/test-package-signature.txt && grep -Ei "signature.*: OK$" /results/test-package-signature.txt'
