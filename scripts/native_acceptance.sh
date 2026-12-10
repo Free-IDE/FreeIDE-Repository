@@ -16,7 +16,10 @@ on_exit() {
     printf 'platform=%s\nlast_step=%s\nexit_code=%s\n' "$platform" "$step" "$code" > /results/status.txt
     if (( code != 0 )); then
         printf 'Acceptance failed: %s (%s)\n' "$platform" "$step" >&2
-        tail -n 100 "/results/$step.log" 2>/dev/null || true
+        printf '%s\n' 'Error matches from the complete failed-step log:' >&2
+        grep -Ein -C 3 'error|failed|denied' "/results/$step.log" >&2 2>/dev/null || true
+        printf '%s\n' 'Last 100 lines of the failed-step log:' >&2
+        tail -n 100 "/results/$step.log" >&2 2>/dev/null || true
     fi
 }
 trap on_exit EXIT
@@ -42,13 +45,21 @@ case "$platform" in
         run_step package-version 30 bash -c '[[ $(dpkg-query -W -f="\${Version}" freeide) == 0.1.0-1 ]]'
         ;;
     fedora43)
-        run_step tooling 240 dnf -y --setopt=retries=2 --setopt=timeout=30 install python3 xorg-x11-server-Xvfb xauth dbus-x11 util-linux shadow-utils procps-ng ca-certificates
-        asset=/assets/FreeIDE-0.1.0-linux-x86_64.rpm
+        # Use only official Fedora dependency sources plus the explicit TEST repo.
+        # Weak dependencies add desktop/systemd services irrelevant to this bounded smoke.
+        dnf_official=(dnf -y --setopt=retries=2 --setopt=timeout=30
+            --setopt=install_weak_deps=False --disable-repo='*'
+            --enable-repo=fedora --enable-repo=updates --setopt=gpgcheck=1)
+        run_step tooling 240 "${dnf_official[@]}" install python3 xorg-x11-server-Xvfb xauth dbus-x11 util-linux shadow-utils procps-ng ca-certificates
         run_step hash-check 30 python3 /src/scripts/prepare_acceptance.py --verify-existing /assets
-        # This checks a SHA256-pinned local Release asset, not a signed repository.
-        # Use distribution defaults; never disable GPG or add third-party repositories.
-        run_step solver 240 dnf -y --setopt=retries=2 --setopt=timeout=30 install --downloadonly "$asset"
-        run_step install 300 dnf -y --setopt=retries=2 --setopt=timeout=30 install "$asset"
+        run_step test-repository 30 bash -c '[[ -s /testsite/TEST-ONLY.txt && -s /testsite/rpm/x86_64/repodata/repomd.xml.asc ]]'
+        run_step test-key-import 30 rpm --import /testsite/rpm/freeide.asc
+        run_step test-package-signature 30 bash -o pipefail -c 'rpm --checksig --verbose /testsite/rpm/x86_64/FreeIDE-0.1.0-linux-x86_64.rpm | tee /results/test-package-signature.txt && grep -Ei "signature.*: OK$" /results/test-package-signature.txt'
+        cp /testsite/rpm/freeide.repo /etc/yum.repos.d/freeide-native-test.repo
+        dnf_test=("${dnf_official[@]}" --enable-repo=freeide-native-test
+            --setopt=freeide-native-test.gpgcheck=1 --setopt=freeide-native-test.repo_gpgcheck=1)
+        run_step solver 240 "${dnf_test[@]}" install --downloadonly freeide-0.1.0-1.x86_64
+        run_step install 300 "${dnf_test[@]}" install freeide-0.1.0-1.x86_64
         run_step package-version 30 bash -c '[[ $(rpm -q --qf "%{VERSION}-%{RELEASE}" freeide) == 0.1.0-1 ]]'
         ;;
 esac

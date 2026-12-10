@@ -6,6 +6,8 @@ on:
       - 'scripts/native_acceptance.sh'
       - 'scripts/smoke_installed.py'
       - 'scripts/prepare_acceptance.py'
+      - 'scripts/prepare_acceptance_rpm.py'
+      - 'scripts/build_repositories.py'
       - 'scripts/fetch_release.py'
       - 'policy/acceptance-release.json'
   pull_request:
@@ -14,6 +16,8 @@ on:
       - 'scripts/native_acceptance.sh'
       - 'scripts/smoke_installed.py'
       - 'scripts/prepare_acceptance.py'
+      - 'scripts/prepare_acceptance_rpm.py'
+      - 'scripts/build_repositories.py'
       - 'scripts/fetch_release.py'
       - 'policy/acceptance-release.json'
   workflow_dispatch:
@@ -41,6 +45,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/prepare_acceptance.py --output "$RUNNER_TEMP/acceptance-assets"
+      - name: Prepare isolated Fedora TEST signing key and repository
+        if: matrix.platform == 'fedora43'
+        timeout-minutes: 4
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gnupg rpm createrepo-c
+          python3 scripts/prepare_acceptance_rpm.py \
+            --input "$RUNNER_TEMP/acceptance-assets/0.1.0" \
+            --output "$RUNNER_TEMP/acceptance-testsite"
       - name: Run clean native dependency, install, CLI, Xvfb and removal tests
         timeout-minutes: 18
         env:
@@ -48,6 +61,12 @@ jobs:
           ACCEPTANCE_TARGET: ${{ matrix.platform }}
         run: |
           mkdir -p "$RUNNER_TEMP/native-results"
+          testsite_mount=()
+          if [[ "$ACCEPTANCE_TARGET" == fedora43 ]]; then
+            # Official Fedora gstreamer1 carries gst-ptp file capabilities.
+            testsite_mount=(-v "$RUNNER_TEMP/acceptance-testsite:/testsite:ro" --cap-add=SETFCAP)
+            cp "$RUNNER_TEMP/acceptance-testsite/TEST-ONLY.txt" "$RUNNER_TEMP/native-results/TEST-ONLY.txt"
+          fi
           timeout --kill-after=15s 180s docker pull --platform linux/amd64 "$IMAGE"
           docker image inspect "$IMAGE" > "$RUNNER_TEMP/native-results/image.json"
           container="freeide-acceptance-$ACCEPTANCE_TARGET-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
@@ -61,6 +80,7 @@ jobs:
             -v "$GITHUB_WORKSPACE:/src:ro" \
             -v "$RUNNER_TEMP/acceptance-assets/0.1.0:/assets:ro" \
             -v "$RUNNER_TEMP/native-results:/results" \
+            "${testsite_mount[@]}" \
             "$IMAGE" bash /src/scripts/native_acceptance.sh "$ACCEPTANCE_TARGET"
       - name: Upload diagnostics even when installation is rejected
         if: always()
