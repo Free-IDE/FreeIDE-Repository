@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Test-only, destructive to its disposable container. Never run on a host.
+set -euo pipefail
+export LC_ALL=C
+[[ ${FREEIDE_ACCEPTANCE_CONTAINER:-} == 1 && -f /.dockerenv && $(id -u) == 0 ]] || {
+    printf '%s\n' 'Refusing: requires an explicitly marked disposable Docker container.' >&2
+    exit 2
+}
+[[ $# == 1 ]] || exit 2
+platform=$1
+case "$platform" in ubuntu24.04|debian13|fedora43) ;; *) exit 2 ;; esac
+mkdir -p /results
+step=initialization
+on_exit() {
+    code=$?
+    printf 'platform=%s\nlast_step=%s\nexit_code=%s\n' "$platform" "$step" "$code" > /results/status.txt
+    if (( code != 0 )); then
+        printf 'Acceptance failed: %s (%s)\n' "$platform" "$step" >&2
+        tail -n 100 "/results/$step.log" 2>/dev/null || true
+    fi
+}
+trap on_exit EXIT
+run_step() {
+    step=$1
+    seconds=$2
+    shift 2
+    printf 'Running %s: %s\n' "$platform" "$step"
+    timeout --signal=TERM --kill-after=15s "${seconds}s" "$@" > "/results/$step.log" 2>&1
+}
+cp /etc/os-release /results/os-release.txt
+uname -a > /results/kernel.txt
+[[ $(uname -m) == x86_64 ]] || { printf '%s\n' 'Acceptance requires native x86_64 runner.' >&2; exit 2; }
+case "$platform" in
+    ubuntu24.04|debian13)
+        export DEBIAN_FRONTEND=noninteractive
+        run_step update 180 apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 update
+        run_step tooling 240 apt-get -y --no-install-recommends install python3 xvfb xauth dbus-x11 util-linux passwd ca-certificates
+        asset=/assets/FreeIDE-0.1.0-linux-amd64.deb
+        run_step hash-check 30 python3 /src/scripts/prepare_acceptance.py --verify-existing /assets
+        run_step solver 90 apt-get --simulate install "$asset"
+        run_step install 300 apt-get -y --no-install-recommends install "$asset"
+        run_step package-version 30 bash -c '[[ $(dpkg-query -W -f="\${Version}" freeide) == 0.1.0-1 ]]'
+        ;;
+    fedora43)
+        run_step tooling 240 dnf -y --setopt=retries=2 --setopt=timeout=30 install python3 xorg-x11-server-Xvfb xauth dbus-x11 util-linux shadow-utils procps-ng ca-certificates
+        asset=/assets/FreeIDE-0.1.0-linux-x86_64.rpm
+        run_step hash-check 30 python3 /src/scripts/prepare_acceptance.py --verify-existing /assets
+        # This checks a SHA256-pinned local Release asset, not a signed repository.
+        # Use distribution defaults; never disable GPG or add third-party repositories.
+        run_step solver 240 dnf -y --setopt=retries=2 --setopt=timeout=30 install --downloadonly "$asset"
+        run_step install 300 dnf -y --setopt=retries=2 --setopt=timeout=30 install "$asset"
+        run_step package-version 30 bash -c '[[ $(rpm -q --qf "%{VERSION}-%{RELEASE}" freeide) == 0.1.0-1 ]]'
+        ;;
+esac
+run_step loader 30 bash -c 'ldd /usr/lib/freeide/bin/FreeIDE; ! ldd /usr/lib/freeide/bin/FreeIDE | grep -F "not found"'
+# GUI test runs unprivileged; system changes above belong to the native manager.
+run_step test-user 30 useradd --create-home --uid 10001 freeide-test
+run_step cli-version 30 runuser -u freeide-test -- python3 /src/scripts/smoke_installed.py version
+run_step gui-startup 60 xvfb-run -a -s '-screen 0 1280x800x24' runuser -u freeide-test -- dbus-run-session -- python3 /src/scripts/smoke_installed.py gui
+case "$platform" in
+    ubuntu24.04|debian13)
+        run_step remove 120 apt-get -y purge freeide
+        run_step removed 30 bash -c '! dpkg-query -W -f="\${Status}" freeide 2>/dev/null | grep -Fx "install ok installed"; [[ ! -e /usr/lib/freeide/bin/FreeIDE ]]'
+        ;;
+    fedora43)
+        run_step remove 120 dnf -y remove freeide
+        run_step removed 30 bash -c '! rpm -q freeide; [[ ! -e /usr/lib/freeide/bin/FreeIDE ]]'
+        ;;
+esac
+step=complete
+printf '%s\n' 'PASS install, exact CLI version, bounded GUI process smoke and native removal.'

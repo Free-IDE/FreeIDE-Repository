@@ -1,0 +1,9 @@
+{
+  "repository": "Free-IDE/FreeIDE",
+  "tag": "v0.1.0",
+  "version": "0.1.0",
+  "assets": {
+    "FreeIDE-0.1.0-linux-amd64.deb": "1b9853e52fa4b3038ee4b2515eb43ae46a889e071ef33041e59c7f1a99cbd6f7",
+    "FreeIDE-0.1.0-linux-x86_64.rpm": "2cbea515c77e18ebd044774f0b0503414967302e639a84d48b25c78d9c1e9288"
+  }
+}

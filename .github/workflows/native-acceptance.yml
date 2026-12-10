@@ -1,0 +1,72 @@
+name: Native package acceptance candidates
+on:
+  push:
+    paths:
+      - '.github/workflows/native-acceptance.yml'
+      - 'scripts/native_acceptance.sh'
+      - 'scripts/smoke_installed.py'
+      - 'scripts/prepare_acceptance.py'
+      - 'scripts/fetch_release.py'
+      - 'policy/acceptance-release.json'
+  pull_request:
+    paths:
+      - '.github/workflows/native-acceptance.yml'
+      - 'scripts/native_acceptance.sh'
+      - 'scripts/smoke_installed.py'
+      - 'scripts/prepare_acceptance.py'
+      - 'scripts/fetch_release.py'
+      - 'policy/acceptance-release.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    name: ${{ matrix.platform }} candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu24.04
+            image: ubuntu:24.04
+          - platform: debian13
+            image: debian:13
+          - platform: fedora43
+            image: fedora:43
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Download stable v0.1.0 and enforce reviewed package hashes
+        timeout-minutes: 6
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/prepare_acceptance.py --output "$RUNNER_TEMP/acceptance-assets"
+      - name: Run clean native dependency, install, CLI, Xvfb and removal tests
+        timeout-minutes: 18
+        env:
+          IMAGE: ${{ matrix.image }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/native-results"
+          timeout --kill-after=15s 180s docker pull --platform linux/amd64 "$IMAGE"
+          docker image inspect "$IMAGE" > "$RUNNER_TEMP/native-results/image.json"
+          container="freeide-acceptance-$PLATFORM-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          cleanup() { docker rm -f "$container" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          timeout --kill-after=30s 900s docker run --name "$container" --platform linux/amd64 \
+            --cap-drop=ALL --cap-add=CHOWN --cap-add=DAC_OVERRIDE --cap-add=FOWNER \
+            --cap-add=SETUID --cap-add=SETGID --cap-add=KILL --security-opt=no-new-privileges \
+            --pids-limit=512 --memory=4g \
+            -e FREEIDE_ACCEPTANCE_CONTAINER=1 \
+            -v "$GITHUB_WORKSPACE:/src:ro" \
+            -v "$RUNNER_TEMP/acceptance-assets/0.1.0:/assets:ro" \
+            -v "$RUNNER_TEMP/native-results:/results" \
+            "$IMAGE" bash /src/scripts/native_acceptance.sh "$PLATFORM"
+      - name: Upload diagnostics even when installation is rejected
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: native-${{ matrix.platform }}-results
+          path: ${{ runner.temp }}/native-results
+          if-no-files-found: warn
+          retention-days: 14
